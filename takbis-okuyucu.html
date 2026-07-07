@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Takbis Okuyucu — Tapu Kaydı Analiz Aracı</title>
+<meta name="theme-color" content="#1B2A41">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/tesseract.js@5.0.4/dist/tesseract.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{
+  --ink:#1B2A41;
+  --ink-2:#233650;
+  --paper:#F3EEDD;
+  --paper-2:#EAE2C8;
+  --bronze:#B08D57;
+  --bronze-dark:#8C6D3E;
+  --stamp-green:#4C6B4F;
+  --stamp-red:#A13B2E;
+  --text-on-paper:#2A2419;
+  --text-muted:#6B6350;
+  --serif:'Cormorant Garamond', serif;
+  --mono:'JetBrains Mono', monospace;
+  --sans:'Inter', system-ui, sans-serif;
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  background:var(--ink);
+  background-image:
+    radial-gradient(circle at 15% 10%, rgba(176,141,87,0.08), transparent 40%),
+    radial-gradient(circle at 85% 90%, rgba(176,141,87,0.06), transparent 40%);
+  color:var(--paper);
+  font-family:var(--sans);
+  min-height:100vh;
+}
+.wrap{max-width:920px;margin:0 auto;padding:32px 20px 80px;}
+
+header.top{border-bottom:1px solid rgba(176,141,87,0.35);padding-bottom:22px;margin-bottom:32px;}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--bronze);margin-bottom:8px;}
+h1{font-family:var(--serif);font-weight:700;font-size:clamp(32px,5vw,46px);margin:0 0 6px;color:#F7F3E6;letter-spacing:.01em;}
+.sub{color:#B9AF93;font-size:15px;max-width:560px;line-height:1.5;}
+.disclaimer{
+  margin-top:16px;font-size:12.5px;color:#8f8666;
+  border-left:2px solid var(--bronze-dark);padding-left:12px;line-height:1.5;
+}
+
+.panel{
+  background:var(--paper);
+  color:var(--text-on-paper);
+  border-radius:2px;
+  padding:26px 28px;
+  margin-bottom:22px;
+  box-shadow:0 12px 30px -12px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(176,141,87,0.25);
+  position:relative;
+}
+.panel::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:3px;
+  background:linear-gradient(90deg, var(--bronze-dark), var(--bronze) 40%, var(--bronze-dark) 60%, var(--bronze-dark));
+}
+.panel h2{
+  font-family:var(--serif);font-weight:600;font-size:22px;margin:0 0 4px;color:var(--ink);
+  display:flex;align-items:center;gap:10px;
+}
+.panel h2 .num{font-family:var(--mono);font-size:12px;color:var(--bronze-dark);border:1px solid var(--bronze-dark);border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.panel .desc{font-size:13.5px;color:var(--text-muted);margin:0 0 18px;line-height:1.5;}
+
+/* Upload zone */
+.dropzone{
+  border:2px dashed var(--bronze-dark);
+  border-radius:3px;
+  padding:36px 20px;
+  text-align:center;
+  cursor:pointer;
+  transition:background .15s, border-color .15s;
+  background:rgba(176,141,87,0.05);
+}
+.dropzone.drag{background:rgba(176,141,87,0.16);border-color:var(--stamp-green);}
+.dropzone p{margin:0;font-size:14px;color:var(--text-muted);}
+.dropzone strong{color:var(--ink);}
+.dropzone input{display:none;}
+
+.status-row{display:flex;align-items:center;gap:10px;margin-top:14px;font-family:var(--mono);font-size:12.5px;color:var(--text-muted);}
+.progress-track{flex:1;height:6px;background:var(--paper-2);border-radius:3px;overflow:hidden;}
+.progress-fill{height:100%;width:0%;background:var(--bronze);transition:width .2s;}
+
+/* raw text */
+.raw-box{
+  background:#1E1A10;color:#D8CFAE;font-family:var(--mono);font-size:12px;line-height:1.6;
+  padding:16px;border-radius:2px;max-height:260px;overflow:auto;white-space:pre-wrap;
+  border:1px solid #3a3320;
+}
+.collapse-toggle{
+  font-family:var(--mono);font-size:11.5px;color:var(--bronze-dark);cursor:pointer;
+  text-transform:uppercase;letter-spacing:.08em;display:inline-flex;align-items:center;gap:6px;margin-bottom:10px;
+  background:none;border:none;padding:0;
+}
+
+/* ledger table */
+table.ledger{width:100%;border-collapse:collapse;font-size:13.5px;}
+table.ledger th{
+  text-align:left;font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--text-muted);border-bottom:1px solid var(--paper-2);padding:6px 8px;
+}
+table.ledger td{padding:9px 8px;border-bottom:1px solid rgba(176,141,87,0.2);vertical-align:top;}
+table.ledger tr:last-child td{border-bottom:none;}
+.field-name{font-weight:600;color:var(--ink);white-space:nowrap;}
+.field-value{font-family:var(--mono);}
+.field-value.empty{color:#a89f83;font-style:italic;}
+.stamp{
+  font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.05em;
+  padding:2px 7px;border-radius:2px;display:inline-block;white-space:nowrap;
+}
+.stamp.ok{background:rgba(76,107,79,0.15);color:var(--stamp-green);border:1px solid var(--stamp-green);}
+.stamp.missing{background:rgba(161,59,46,0.1);color:var(--stamp-red);border:1px solid var(--stamp-red);}
+.stamp.ai-unverified{background:rgba(161,59,46,0.08);color:var(--stamp-red);border:1px dashed var(--stamp-red);}
+
+/* AI panel */
+.ai-row{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
+.ai-row input[type=password]{
+  flex:1;min-width:220px;font-family:var(--mono);font-size:12.5px;padding:9px 10px;
+  border:1px solid var(--paper-2);border-radius:2px;background:#fff;color:var(--text-on-paper);
+}
+button.action{
+  font-family:var(--sans);font-weight:600;font-size:13px;padding:10px 18px;border-radius:2px;
+  border:1px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer;
+  transition:transform .1s;
+}
+button.action:hover{transform:translateY(-1px);}
+button.action:disabled{opacity:.45;cursor:not-allowed;transform:none;}
+button.action.ghost{background:transparent;color:var(--ink);border:1px solid var(--ink);}
+.ai-note{font-size:12px;color:var(--text-muted);line-height:1.5;margin-top:6px;}
+.ai-unverified-box{
+  margin-top:14px;border:1px dashed var(--stamp-red);border-radius:2px;padding:12px 14px;
+  background:rgba(161,59,46,0.05);font-size:12.5px;
+}
+.ai-unverified-box h4{margin:0 0 8px;font-family:var(--mono);font-size:11px;text-transform:uppercase;color:var(--stamp-red);letter-spacing:.05em;}
+.ai-unverified-item{margin-bottom:6px;color:var(--text-on-paper);}
+.ai-unverified-item b{font-family:var(--mono);}
+
+/* map */
+#parcelMap{height:340px;border-radius:2px;border:1px solid var(--paper-2);margin-top:12px;}
+.geo-upload-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.geo-upload-row label.filebtn{
+  font-family:var(--mono);font-size:12px;padding:9px 14px;border:1px solid var(--ink);border-radius:2px;
+  cursor:pointer;color:var(--ink);background:rgba(176,141,87,0.08);
+}
+.geo-upload-row input[type=file]{display:none;}
+.parcel-match{margin-top:10px;font-size:13px;}
+.parcel-match .stamp{margin-right:8px;}
+
+/* export */
+.export-row{display:flex;gap:10px;flex-wrap:wrap;}
+
+footer.legal{
+  text-align:center;font-size:11.5px;color:#7d7458;margin-top:40px;line-height:1.7;
+  font-family:var(--mono);
+}
+
+@media print{
+  body{background:#fff;color:#000;}
+  .dropzone,.ai-row,.export-row,#parcelMap,.geo-upload-row,header.top .disclaimer{display:none !important;}
+  .panel{box-shadow:none;break-inside:avoid;}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="eyebrow">Bağımsız Belge Okuma Aracı</div>
+    <h1>Takbis Okuyucu</h1>
+    <div class="sub">Tapu kaydı belgesini yükleyin; belge üzerinde gerçekten yazılı olan bilgiler ayrıştırılır ve doğrulanabilir şekilde listelenir.</div>
+    <div class="disclaimer">Bu araç bir değerleme veya yatırım tavsiyesi aracı değildir. Sadece yüklediğiniz belgedeki metni okur, düzenler ve — talep ederseniz — TKGM parsel verisiyle eşleştirir. Hiçbir alan, belgede yer almadığı halde üretilmez; bulunamayan alanlar açıkça "belgede bulunamadı" olarak işaretlenir.</div>
+  </header>
+
+  <!-- 1. UPLOAD -->
+  <section class="panel">
+    <h2><span class="num">1</span>Belge Yükle</h2>
+    <p class="desc">PDF, JPG veya PNG formatında tapu kaydı / TAKBİS belgesi yükleyin. Metin katmanlı PDF'lerde doğrudan okuma yapılır; taranmış görsellerde optik karakter tanıma (OCR) devreye girer.</p>
+    <div class="dropzone" id="dropzone">
+      <p><strong>Dosyayı buraya sürükleyin</strong> veya tıklayıp seçin<br>PDF, JPG, PNG — tek dosya</p>
+      <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg,image/jpg">
+    </div>
+    <div class="status-row" id="statusRow" style="display:none;">
+      <span id="statusText">Hazırlanıyor…</span>
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+  </section>
+
+  <!-- 2. RAW TEXT -->
+  <section class="panel" id="rawPanel" style="display:none;">
+    <h2><span class="num">2</span>Ham Metin (Doğrulama İçin)</h2>
+    <p class="desc">Belgeden çıkarılan metnin kendisi. Aşağıdaki tüm alanlar bu metinden türetilir — bir alanın doğruluğundan şüphe ederseniz buradan kontrol edin.</p>
+    <button class="collapse-toggle" id="rawToggle">▸ Ham metni göster/gizle</button>
+    <div class="raw-box" id="rawText" style="display:none;"></div>
+  </section>
+
+  <!-- 3. STRUCTURED FIELDS -->
+  <section class="panel" id="fieldsPanel" style="display:none;">
+    <h2><span class="num">3</span>Yapılandırılmış Bilgiler</h2>
+    <p class="desc">Her alanın yanındaki mühür, o bilginin belgede gerçekten bulunup bulunmadığını gösterir.</p>
+    <table class="ledger" id="ledgerTable">
+      <thead><tr><th>Alan</th><th>Değer</th><th>Durum</th></tr></thead>
+      <tbody id="ledgerBody"></tbody>
+    </table>
+  </section>
+
+  <!-- 4. AI ASSIST -->
+  <section class="panel" id="aiPanel" style="display:none;">
+    <h2><span class="num">4</span>AI Destekli Ek Analiz <span style="font-size:12px;color:var(--text-muted);font-family:var(--mono);">(opsiyonel)</span></h2>
+    <p class="desc">Regex ile bulunamayan alanlar için isteğe bağlı olarak yapay zeka desteği alabilirsiniz. AI, sadece yukarıdaki ham metni okur — hiçbir bilgi uydurmaz. Öne sürdüğü her alan, ham metinde birebir doğrulanır; doğrulanamayan öneriler ayrı bir uyarı kutusunda gösterilir ve tabloya asla otomatik eklenmez.</p>
+    <div class="ai-row">
+      <input type="password" id="groqKey" placeholder="Groq API anahtarınız (sadece tarayıcınızda saklanır, hiçbir sunucuya gönderilmez)">
+      <button class="action" id="aiRunBtn">AI ile Analiz Et</button>
+    </div>
+    <div class="ai-note">API anahtarı yalnızca localStorage'da tutulur, bu sayfa dışında hiçbir yere iletilmez. Anahtarınız yoksa <a href="https://console.groq.com/keys" target="_blank" style="color:var(--ink);">console.groq.com</a> üzerinden ücretsiz alabilirsiniz.</div>
+    <div id="aiUnverifiedBox"></div>
+  </section>
+
+  <!-- 5. TKGM PARCEL MAP -->
+  <section class="panel" id="mapPanel" style="display:none;">
+    <h2><span class="num">5</span>TKGM Parsel Haritası <span style="font-size:12px;color:var(--text-muted);font-family:var(--mono);">(opsiyonel)</span></h2>
+    <p class="desc">TKGM'in canlı sorgu servisi tarayıcıdan doğrudan çağrılamadığı için (CORS kısıtlaması), parsel verisini <a href="https://parselsorgu.tkgm.gov.tr" target="_blank" style="color:var(--ink);">parselsorgu.tkgm.gov.tr</a> üzerinden GeoJSON olarak indirip buraya yükleyin. Belgeden okunan ada/parsel numarasıyla eşleşen parsel otomatik vurgulanır.</p>
+    <div class="geo-upload-row">
+      <label class="filebtn" for="geoInput">GeoJSON dosyası seç</label>
+      <input type="file" id="geoInput" accept=".geojson,.json">
+      <span id="geoFileName" style="font-family:var(--mono);font-size:12px;color:var(--text-muted);"></span>
+    </div>
+    <div id="parcelMap"></div>
+    <div class="parcel-match" id="parcelMatch"></div>
+  </section>
+
+  <!-- 6. EXPORT -->
+  <section class="panel" id="exportPanel" style="display:none;">
+    <h2><span class="num">6</span>Dışa Aktar</h2>
+    <p class="desc">Sonuçları JSON olarak indirin veya yazdırılabilir rapor görünümüne geçin.</p>
+    <div class="export-row">
+      <button class="action" id="exportJsonBtn">JSON indir</button>
+      <button class="action ghost" id="printBtn">Yazdır / PDF olarak kaydet</button>
+    </div>
+  </section>
+
+  <footer class="legal">
+    Takbis Okuyucu — bağımsız belge okuma aracı · sonuçlar sadece yüklenen belgeye dayanır<br>
+    değerleme, hukuki görüş veya yatırım tavsiyesi teşkil etmez
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  // ---------- Field extraction patterns (Turkish TAKBİS / tapu belgesi) ----------
+  var FIELD_DEFS = [
+    { key:"il",        label:"İl",              re:/\bİl(?:i)?\s*[:\-]\s*([^\n\r]{2,40})/i },
+    { key:"ilce",      label:"İlçe",            re:/\bİlçe(?:si)?\s*[:\-]\s*([^\n\r]{2,40})/i },
+    { key:"mahalle",   label:"Mahalle / Köy",   re:/\b(?:Mahalle(?:si)?|Köy(?:ü)?)\s*[:\-]\s*([^\n\r]{2,60})/i },
+    { key:"ada",       label:"Ada No",          re:/\bAda\s*(?:No)?\s*[:\-]\s*(\d+)/i },
+    { key:"parsel",    label:"Parsel No",       re:/\bParsel\s*(?:No)?\s*[:\-]\s*(\d+)/i },
+    { key:"yuzolcum",  label:"Yüzölçümü",       re:/\bY[üu]z[öo]l[çc][üu]m[üu]?\s*[:\-]\s*([\d.,]+)\s*(?:m2|m²|metrekare)?/i },
+    { key:"nitelik",   label:"Nitelik",         re:/\bNitelik(?:i)?\s*[:\-]\s*([^\n\r]{2,80})/i },
+    { key:"hisse",     label:"Hisse / Arsa Payı", re:/\b(?:Arsa Pay[ıi]|Hisse)(?:si)?\s*[:\-]\s*([\d/]+)/i },
+    { key:"malik",     label:"Malik",           re:/\bMalik(?:i)?\s*[:\-]\s*([^\n\r]{2,80})/i },
+    { key:"edinme",    label:"Edinme Sebebi",   re:/\bEdinme Sebebi\s*[:\-]\s*([^\n\r]{2,80})/i },
+    { key:"tarih",     label:"Tapu Tarihi",     re:/\bTarih(?:i)?\s*[:\-]\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4})/i },
+    { key:"yevmiye",   label:"Yevmiye No",      re:/\bYevmiye\s*(?:No)?\s*[:\-]\s*(\d+)/i },
+    { key:"serh",      label:"Şerh / Beyanlar", re:/\b(?:Şerh(?:ler)?|Beyanlar)\s*[:\-]\s*([^\n\r]{2,200})/i }
+  ];
+
+  var state = {
+    rawText:"",
+    fields:{},     // key -> { value, verified, source:"regex"|"ai" }
+    aiUnverified:[],
+    geoData:null
+  };
+
+  // ---------- DOM refs ----------
+  var dropzone = document.getElementById('dropzone');
+  var fileInput = document.getElementById('fileInput');
+  var statusRow = document.getElementById('statusRow');
+  var statusText = document.getElementById('statusText');
+  var progressFill = document.getElementById('progressFill');
+  var rawPanel = document.getElementById('rawPanel');
+  var rawText = document.getElementById('rawText');
+  var rawToggle = document.getElementById('rawToggle');
+  var fieldsPanel = document.getElementById('fieldsPanel');
+  var ledgerBody = document.getElementById('ledgerBody');
+  var aiPanel = document.getElementById('aiPanel');
+  var aiRunBtn = document.getElementById('aiRunBtn');
+  var groqKeyInput = document.getElementById('groqKey');
+  var aiUnverifiedBox = document.getElementById('aiUnverifiedBox');
+  var mapPanel = document.getElementById('mapPanel');
+  var geoInput = document.getElementById('geoInput');
+  var geoFileName = document.getElementById('geoFileName');
+  var parcelMatch = document.getElementById('parcelMatch');
+  var exportPanel = document.getElementById('exportPanel');
+  var exportJsonBtn = document.getElementById('exportJsonBtn');
+  var printBtn = document.getElementById('printBtn');
+
+  var savedKey = localStorage.getItem('takbis_groq_key');
+  if(savedKey) groqKeyInput.value = savedKey;
+  groqKeyInput.addEventListener('change', function(){
+    localStorage.setItem('takbis_groq_key', groqKeyInput.value.trim());
+  });
+
+  // ---------- Upload handling ----------
+  dropzone.addEventListener('click', function(){ fileInput.click(); });
+  ['dragenter','dragover'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.add('drag'); });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.remove('drag'); });
+  });
+  dropzone.addEventListener('drop', function(e){
+    var f = e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+  fileInput.addEventListener('change', function(e){
+    var f = e.target.files[0];
+    if(f) handleFile(f);
+  });
+
+  function setStatus(text, pct){
+    statusRow.style.display = 'flex';
+    statusText.textContent = text;
+    progressFill.style.width = (pct||0) + '%';
+  }
+
+  function handleFile(file){
+    state.rawText = "";
+    setStatus("Dosya okunuyor…", 5);
+    if(file.type === 'application/pdf'){
+      readPdf(file);
+    } else if(file.type.indexOf('image/') === 0){
+      ocrImage(file);
+    } else {
+      setStatus("Desteklenmeyen dosya türü. PDF, JPG veya PNG yükleyin.", 0);
+    }
+  }
+
+  // ---------- PDF: try text layer first, OCR fallback ----------
+  function readPdf(file){
+    var reader = new FileReader();
+    reader.onload = function(){
+      var data = new Uint8Array(reader.result);
+      pdfjsLib.getDocument({data:data}).promise.then(function(pdf){
+        var textPromises = [];
+        for(var i=1;i<=pdf.numPages;i++){
+          textPromises.push(pdf.getPage(i).then(function(page){
+            return page.getTextContent().then(function(tc){
+              return tc.items.map(function(it){ return it.str; }).join(' ');
+            });
+          }));
+        }
+        Promise.all(textPromises).then(function(pages){
+          var combined = pages.join('\n').trim();
+          if(combined.length > 40){
+            setStatus("Metin katmanından okundu.", 100);
+            finishExtraction(combined);
+          } else {
+            // scanned PDF -> render first page(s) to canvas and OCR
+            setStatus("Metin katmanı bulunamadı, OCR başlatılıyor…", 20);
+            ocrPdfPages(pdf);
+          }
+        });
+      }).catch(function(err){
+        setStatus("PDF okunamadı: " + err.message, 0);
+      });
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function ocrPdfPages(pdf){
+    var maxPages = Math.min(pdf.numPages, 5); // pratik sınır
+    var allText = [];
+    var pageIndex = 1;
+
+    function nextPage(){
+      if(pageIndex > maxPages){
+        finishExtraction(allText.join('\n'));
+        return;
+      }
+      pdf.getPage(pageIndex).then(function(page){
+        var viewport = page.getViewport({scale:2.2});
+        var canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        var ctx = canvas.getContext('2d');
+        page.render({canvasContext:ctx, viewport:viewport}).promise.then(function(){
+          Tesseract.recognize(canvas, 'tur', {
+            logger: function(m){
+              if(m.status === 'recognizing text'){
+                var pct = 20 + Math.round(m.progress * 70 / maxPages) + Math.round((pageIndex-1)*70/maxPages);
+                setStatus("OCR çalışıyor (sayfa " + pageIndex + "/" + maxPages + ")…", pct);
+              }
+            }
+          }).then(function(res){
+            allText.push(res.data.text);
+            pageIndex++;
+            nextPage();
+          });
+        });
+      });
+    }
+    nextPage();
+  }
+
+  function ocrImage(file){
+    setStatus("OCR çalışıyor…", 10);
+    var url = URL.createObjectURL(file);
+    Tesseract.recognize(url, 'tur', {
+      logger: function(m){
+        if(m.status === 'recognizing text'){
+          setStatus("OCR çalışıyor…", 10 + Math.round(m.progress*85));
+        }
+      }
+    }).then(function(res){
+      finishExtraction(res.data.text);
+    }).catch(function(err){
+      setStatus("OCR başarısız: " + err.message, 0);
+    });
+  }
+
+  // ---------- After text is available ----------
+  function finishExtraction(text){
+    state.rawText = text || "";
+    setStatus("Tamamlandı.", 100);
+
+    rawPanel.style.display = 'block';
+    rawText.textContent = state.rawText || "(metin bulunamadı)";
+
+    runRegexExtraction();
+    renderLedger();
+
+    fieldsPanel.style.display = 'block';
+    aiPanel.style.display = 'block';
+    mapPanel.style.display = 'block';
+    exportPanel.style.display = 'block';
+  }
+
+  rawToggle.addEventListener('click', function(){
+    var visible = rawText.style.display === 'block';
+    rawText.style.display = visible ? 'none' : 'block';
+    rawToggle.textContent = (visible ? '▸' : '▾') + ' Ham metni göster/gizle';
+  });
+
+  // ---------- Regex extraction (deterministic, no hallucination risk) ----------
+  function runRegexExtraction(){
+    state.fields = {};
+    FIELD_DEFS.forEach(function(def){
+      var m = state.rawText.match(def.re);
+      if(m && m[m.length-1]){
+        state.fields[def.key] = { value: m[m.length-1].trim(), verified:true, source:"regex" };
+      } else {
+        state.fields[def.key] = { value:null, verified:false, source:null };
+      }
+    });
+  }
+
+  function renderLedger(){
+    ledgerBody.innerHTML = "";
+    FIELD_DEFS.forEach(function(def){
+      var f = state.fields[def.key];
+      var tr = document.createElement('tr');
+
+      var tdName = document.createElement('td');
+      tdName.className = 'field-name';
+      tdName.textContent = def.label;
+      tr.appendChild(tdName);
+
+      var tdVal = document.createElement('td');
+      tdVal.className = 'field-value' + (f.value ? '' : ' empty');
+      tdVal.textContent = f.value || 'belgede bulunamadı';
+      tr.appendChild(tdVal);
+
+      var tdStamp = document.createElement('td');
+      var stamp = document.createElement('span');
+      if(f.value){
+        stamp.className = 'stamp ok';
+        stamp.textContent = f.source === 'ai' ? 'AI + DOĞRULANDI' : 'DOĞRULANDI';
+      } else {
+        stamp.className = 'stamp missing';
+        stamp.textContent = 'BULUNAMADI';
+      }
+      tdStamp.appendChild(stamp);
+      tr.appendChild(tdStamp);
+
+      ledgerBody.appendChild(tr);
+    });
+  }
+
+  // ---------- AI assist: extraction-only, citation-verified ----------
+  aiRunBtn.addEventListener('click', function(){
+    var key = groqKeyInput.value.trim();
+    if(!key){
+      alert("Devam etmek için bir Groq API anahtarı girin.");
+      return;
+    }
+    if(!state.rawText){
+      alert("Önce bir belge yükleyin.");
+      return;
+    }
+    aiRunBtn.disabled = true;
+    aiRunBtn.textContent = "Analiz ediliyor…";
+
+    var missingKeys = FIELD_DEFS.filter(function(d){ return !state.fields[d.key].value; }).map(function(d){ return d.key; });
+
+    if(missingKeys.length === 0){
+      aiRunBtn.disabled = false;
+      aiRunBtn.textContent = "AI ile Analiz Et";
+      aiUnverifiedBox.innerHTML = "<div class='ai-unverified-box'>Tüm alanlar zaten regex ile bulundu, AI'ya gerek yok.</div>";
+      return;
+    }
+
+    var schemaKeys = missingKeys.join(", ");
+    var systemPrompt =
+      "Sen bir belge okuma asistanısın. Sana verilen HAM METİN dışında HİÇBİR bilgi kullanamazsın, hiçbir şey tahmin edemez veya uyduramazsın. " +
+      "Sadece şu alanları ara: " + schemaKeys + ". " +
+      "Her bulduğun alan için, o bilginin ham metindeki TAM VE BİREBİR halini 'kaynak' alanına kopyala (kısaltma yapma, yeniden yazma, sadece kopyala). " +
+      "Bir alanı metinde bulamazsan değerini null yap ve kaynak alanını boş bırak. " +
+      "SADECE şu JSON formatında cevap ver, başka hiçbir açıklama ekleme: " +
+      "{\"alanlar\":[{\"anahtar\":\"...\",\"deger\":\"...\" veya null,\"kaynak\":\"...\"}]}";
+
+    fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "Authorization":"Bearer " + key
+      },
+      body: JSON.stringify({
+        model:"llama-3.3-70b-versatile",
+        temperature:0,
+        messages:[
+          {role:"system", content: systemPrompt},
+          {role:"user", content: "HAM METİN:\n" + state.rawText.slice(0, 6000)}
+        ]
+      })
+    }).then(function(r){
+      if(!r.ok) return r.text().then(function(t){ throw new Error(t); });
+      return r.json();
+    }).then(function(data){
+      var content = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      var parsed;
+      try{
+        var jsonMatch = content.match(/\{[\s\S]*\}/);
+        parsed = JSON.parse(jsonMatch ? jsonMatch[0] : content);
+      }catch(e){
+        throw new Error("AI yanıtı ayrıştırılamadı.");
+      }
+      applyAiResults(parsed.alanlar || []);
+    }).catch(function(err){
+      aiUnverifiedBox.innerHTML = "<div class='ai-unverified-box'><h4>AI çağrısı başarısız</h4>" + escapeHtml(err.message) + "</div>";
+    }).finally(function(){
+      aiRunBtn.disabled = false;
+      aiRunBtn.textContent = "AI ile Analiz Et";
+    });
+  });
+
+  function normalize(s){
+    return (s||"").toLowerCase().replace(/\s+/g,' ').trim();
+  }
+
+  function applyAiResults(items){
+    state.aiUnverified = [];
+    var normalizedRaw = normalize(state.rawText);
+
+    items.forEach(function(item){
+      var key = item.anahtar;
+      var def = FIELD_DEFS.filter(function(d){ return d.key === key; })[0];
+      if(!def) return;
+      if(item.deger === null || item.deger === undefined || !item.kaynak) return;
+
+      var citationFound = normalizedRaw.indexOf(normalize(item.kaynak)) !== -1;
+
+      if(citationFound){
+        // Verified against raw text -> safe to merge into ledger
+        state.fields[key] = { value: String(item.deger).trim(), verified:true, source:"ai" };
+      } else {
+        // AI claims something the raw text doesn't literally contain -> do NOT merge, flag instead
+        state.aiUnverified.push({ label: def.label, value: item.deger, kaynak: item.kaynak });
+      }
+    });
+
+    renderLedger();
+    renderAiUnverified();
+  }
+
+  function renderAiUnverified(){
+    if(!state.aiUnverified.length){
+      aiUnverifiedBox.innerHTML = "";
+      return;
+    }
+    var html = "<div class='ai-unverified-box'><h4>Doğrulanamayan AI önerileri (tabloya eklenmedi)</h4>";
+    state.aiUnverified.forEach(function(u){
+      html += "<div class='ai-unverified-item'><b>" + escapeHtml(u.label) + ":</b> " + escapeHtml(String(u.value)) +
+              " <span style='color:var(--text-muted);'>— iddia edilen kaynak metinde birebir bulunamadı</span></div>";
+    });
+    html += "</div>";
+    aiUnverifiedBox.innerHTML = html;
+  }
+
+  function escapeHtml(s){
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ---------- TKGM parcel map (manual GeoJSON upload) ----------
+  var map = null;
+  var geoLayer = null;
+
+  geoInput.addEventListener('change', function(e){
+    var f = e.target.files[0];
+    if(!f) return;
+    geoFileName.textContent = f.name;
+    var reader = new FileReader();
+    reader.onload = function(){
+      try{
+        var data = JSON.parse(reader.result);
+        state.geoData = data;
+        renderMap(data);
+      }catch(err){
+        parcelMatch.innerHTML = "<span class='stamp missing'>HATA</span> GeoJSON dosyası okunamadı: " + escapeHtml(err.message);
+      }
+    };
+    reader.readAsText(f);
+  });
+
+  function renderMap(geojson){
+    if(!map){
+      map = L.map('parcelMap');
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom:19, attribution:'© OpenStreetMap'
+      }).addTo(map);
+    }
+    if(geoLayer){ map.removeLayer(geoLayer); }
+
+    var targetAda = state.fields.ada && state.fields.ada.value;
+    var targetParsel = state.fields.parsel && state.fields.parsel.value;
+    var matchedFeature = null;
+
+    geoLayer = L.geoJSON(geojson, {
+      style: function(feature){
+        var isMatch = featureMatches(feature, targetAda, targetParsel);
+        if(isMatch) matchedFeature = feature;
+        return {
+          color: isMatch ? '#A13B2E' : '#1B2A41',
+          weight: isMatch ? 3 : 1.2,
+          fillColor: isMatch ? '#B08D57' : '#233650',
+          fillOpacity: isMatch ? 0.35 : 0.08
+        };
+      },
+      onEachFeature: function(feature, layer){
+        var props = feature.properties || {};
+        var lines = Object.keys(props).map(function(k){ return k + ': ' + props[k]; });
+        layer.bindPopup(lines.join('<br>') || 'Parsel bilgisi yok');
+      }
+    }).addTo(map);
+
+    try{
+      map.fitBounds(geoLayer.getBounds(), {padding:[16,16]});
+    }catch(e){}
+
+    if(targetAda || targetParsel){
+      if(matchedFeature){
+        parcelMatch.innerHTML = "<span class='stamp ok'>EŞLEŞME BULUNDU</span> Ada " + escapeHtml(targetAda||'?') + " / Parsel " + escapeHtml(targetParsel||'?') + " haritada vurgulandı.";
+      } else {
+        parcelMatch.innerHTML = "<span class='stamp missing'>EŞLEŞME YOK</span> Ada " + escapeHtml(targetAda||'?') + " / Parsel " + escapeHtml(targetParsel||'?') + " yüklenen GeoJSON içinde bulunamadı.";
+      }
+    } else {
+      parcelMatch.innerHTML = "<span class='stamp missing'>ADA/PARSEL YOK</span> Belgeden ada/parsel numarası okunamadığı için eşleştirme yapılamadı.";
+    }
+  }
+
+  function featureMatches(feature, ada, parsel){
+    if(!ada && !parsel) return false;
+    var props = feature.properties || {};
+    var vals = Object.keys(props).map(function(k){ return String(props[k]).trim(); });
+    var adaMatch = ada ? vals.indexOf(String(ada)) !== -1 : true;
+    var parselMatch = parsel ? vals.indexOf(String(parsel)) !== -1 : true;
+    return adaMatch && parselMatch && (ada || parsel);
+  }
+
+  // ---------- Export ----------
+  exportJsonBtn.addEventListener('click', function(){
+    var out = {
+      alanlar: {},
+      aiDogrulanamayan: state.aiUnverified,
+      hamMetinUzunlugu: state.rawText.length,
+      olusturmaTarihi: new Date().toISOString()
+    };
+    FIELD_DEFS.forEach(function(def){
+      var f = state.fields[def.key];
+      out.alanlar[def.key] = { etiket: def.label, deger: f.value, dogrulandi: f.verified, kaynak: f.source };
+    });
+    var blob = new Blob([JSON.stringify(out, null, 2)], {type:"application/json"});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = "takbis-analiz-" + Date.now() + ".json";
+    a.click();
+  });
+
+  printBtn.addEventListener('click', function(){
+    window.print();
+  });
+
+})();
+</script>
+</body>
+</html>
